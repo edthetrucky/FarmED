@@ -231,3 +231,15 @@ h2 { font-size: 19px; margin: 26px 0 10px; display: flex; align-items: center; j
 .welcome { padding-top: 10px; }
 .welcome .logo { font-size: 34px; font-weight: 800; color: var(--green); }
 main a { color: var(--green); font-weight: 700; }
+
+/* employee of the month */
+.eotm { display: flex; gap: 14px; align-items: center; width: 100%; margin-top: 14px; padding: 14px 16px; border: 0; border-radius: var(--radius);
+  background: linear-gradient(135deg, #f6d77a, #d9a63a); color: #3d2a05; text-align: left; box-shadow: 0 2px 0 rgba(0,0,0,.12); }
+.eotm .ic { width: 38px; height: 38px; }
+.eotm b { font-size: 22px; }
+.eotm-big { text-align: center; padding: 18px 14px; border-radius: var(--radius); background: linear-gradient(135deg, #f6d77a, #d9a63a); color: #3d2a05; }
+.eotm-big .ic { width: 64px; height: 64px; }
+.eotm-name { font-size: 40px; font-weight: 800; margin: 2px 0 6px; }
+.eotm-cite { font-size: 18px; font-style: italic; margin: 0; }
+.eotm-face { width: 54px; height: 54px; border-radius: 50%; object-fit: cover; border: 3px solid #fff; flex: none; background: #e9d9a8; }
+.eotm-photo { width: 190px; height: 190px; border-radius: 50%; object-fit: cover; border: 6px solid #fff; box-shadow: 0 3px 10px rgba(0,0,0,.25); background: #e9d9a8; display: block; margin: 0 auto 6px; }

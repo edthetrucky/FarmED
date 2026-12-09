@@ -47,6 +47,7 @@ const ICONS = {
   draw: '<path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M14 7l3 3"/>',
   upload: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>',
   warn: '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.01"/>',
+  trophy: '<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4"/>',
   tool: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3 17.8 6.2 21l6.3-6.3a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>',
   pin: '<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
 };
@@ -497,6 +498,7 @@ function pgHome() {
       <button class="bigbtn" onclick="A.photo()">${ic('camera')}Photo</button>
     </div>
     ${whpMobs ? `<button class="alert" onclick="location.hash='#/withholding'">${ic('warn')}<span>${plural(whpMobs, 'mob')} under withholding<br><span class="small" style="font-weight:600">Tap to see them all</span></span></button>` : ''}
+    ${eotmCard()}
     <div class="stats">
       <div class="stat"><span class="muted small">Sheep</span><b>${head('sheep')}</b></div>
       <div class="stat"><span class="muted small">Cattle</span><b>${head('cattle')}</b></div>
@@ -531,6 +533,40 @@ function stockLine(j) {
   return ms.map(m => `${done[m.id] ? '✓ ' : ''}${esc(m.name)} <span class="muted">(${esc(locName(mobLoc(m.id)))})</span>`).join('<br>')
     + (ms.length > 1 && !j.done ? `<br><b>${ms.filter(m => done[m.id]).length} of ${ms.length} mobs done</b>` : '');
 }
+/* employee of the month (it's always Grace) */
+const EOTM_LINES = [
+  'For keeping the whole operation running while the boss is out at Cobar pretending to work.',
+  'For doing everything Ed would have done, except properly, and on time.',
+  'Outstanding contribution to stock welfare, fence morale and finding where Ed left the keys.',
+  'Nominated by management. Management was also told to say that.',
+  'For never once complaining about the smell of the shearing shed. Out loud.',
+  'For running a tighter ship than the CSA mine, with fewer meetings.',
+  'For answering "where are the ewes?" for the fourth time this week without rolling her eyes. Much.',
+  'In recognition of being the only one on the farm who reads the drench label.',
+  'For holding it all together. Again. The board (Ed) is deeply grateful.',
+  'For outstanding performance in the role of Person Who Actually Knows What Is Going On.',
+  'For mustering, moving, marking and still finding time to be the brains of the outfit.',
+  'Unanimous decision. There was one vote, and it was the right one.',
+];
+const eotm = () => D.settings.eotm || {};
+const eotmPhotos = () => (eotm().photoIds || []).filter(id => D.photos[id] && !D.photos[id].deleted).reverse();
+function graceDid() {
+  const month = today().slice(0, 7);
+  const mine = r => /^grace/i.test(String(r.by || '')) && String(r.at || '').slice(0, 7) === month && !r.deleted;
+  const n = t => Object.values(D[t]).filter(mine).length;
+  const jobsDone = Object.values(D.jobs).filter(j => /^grace/i.test(String(j.doneBy || '')) && String(j.doneDate || '').slice(0, 7) === month && !j.deleted).length;
+  return [
+    [jobsDone, 'job', 'ticked off'], [n('moves'), 'mob move', ''], [n('treatments'), 'treatment', 'recorded'],
+    [n('photos'), 'photo', 'taken'], [n('markings'), 'marking', 'logged'], [n('counts'), 'head count change', ''],
+  ].filter(x => x[0] > 0).map(x => `${plural(x[0], x[1])}${x[2] ? ' ' + x[2] : ''}`);
+}
+function eotmCard() {
+  if (eotm().hidden) return '';
+  const monthName = new Date().toLocaleDateString('en-AU', { month: 'long' });
+  const ph = eotmPhotos()[0];
+  return `<button class="eotm" onclick="A.eotmView()">${ic('trophy')}<span style="flex:1"><span class="small">Employee of the Month · ${esc(monthName)}</span><br><b>Grace</b></span>${ph ? photoImg(ph, 'thumb', 'eotm-face') : ''}</button>`;
+}
+
 function jobCard(j) {
   const p = D.paddocks[j.paddockId];
   const mc = D.machines[j.machineId];
@@ -782,6 +818,7 @@ function pgMore() {
       <button class="btn ghost" onclick="location.hash='#/withholding'">Withholding</button>
       <button class="btn ghost" onclick="location.hash='#/bin'">Recycle bin</button>
       <button class="btn ghost" onclick="A.backup()">Download a backup</button>
+      ${isOwner() ? `<button class="btn ghost" onclick="A.eotmForm()">Employee of the Month</button>` : ''}
     </div>
     <p class="muted small" style="margin-top:24px;text-align:center">FarmEd ${VERSION} · Map imagery © Esri</p>`;
 }
@@ -838,6 +875,59 @@ const A = {
     if (sheetOpen) closeSheet(); else render();
     pill();
     if (CFG.api) sync();
+  },
+  eotmView() {
+    const e = eotm();
+    const d = new Date();
+    const line = e.blurb || EOTM_LINES[(d.getFullYear() * 12 + d.getMonth()) % EOTM_LINES.length];
+    const did = graceDid();
+    openSheet('Employee of the Month', `
+      <div class="eotm-big">${eotmPhotos().length ? `<span onclick="A.photoView('${eotmPhotos()[0]}')">${photoImg(eotmPhotos()[0], 'full', 'eotm-photo')}</span>` : ic('trophy')}
+        <div class="small">${esc(d.toLocaleDateString('en-AU', { month: 'long', year: 'numeric' }))}</div>
+        <div class="eotm-name">Grace</div>
+        <p class="eotm-cite">${esc(line)}</p>
+      </div>
+      ${eotmPhotos().length > 1 ? `<h2>Hall of fame</h2><div class="grid3">${eotmPhotos().slice(1).map(id => `<span onclick="A.photoView('${id}')">${photoImg(id, 'thumb', '')}</span>`).join('')}</div>` : ''}
+      <h2>This month on the books</h2>
+      <div class="card">${did.length ? `<ul class="tl">${did.map(x => `<li>${ic('check')} ${esc(x)}</li>`).join('')}</ul>` : '<p class="muted" style="margin:0">Quiet month on the records, but we all know who really runs the place.</p>'}</div>
+      <p class="muted small" style="text-align:center">Other nominees: nil. Selection panel: Ed. Appeals: not accepted.</p>
+      <div class="btnrow">
+        <button class="btn" onclick="document.getElementById('eoin').click()">${ic('camera')}Add photos of Grace</button>
+        ${isOwner() ? `<button class="btn ghost" onclick="A.eotmForm()">Write the citation</button>` : ''}
+      </div>`);
+  },
+  async eotmAddPhotos(files) {
+    if (!files || !files.length) return;
+    toast('Adding photos…');
+    const ids = [];
+    for (const file of files) {
+      try {
+        const id = uid();
+        await KV.set('img:full:' + id, await resizeImage(file, 1600, 0.8));
+        await KV.set('img:thumb:' + id, await resizeImage(file, 420, 0.6));
+        put('photos', { id, date: today(), kind: 'Grace', note: 'Employee of the Month' });
+        META.pendingPhotos.push(id);
+        ids.push(id);
+      } catch (e) { /* skip a photo that won't read */ }
+    }
+    saveMeta();
+    if (!ids.length) return toast("Couldn't read those photos");
+    put('settings', Object.assign({}, eotm(), { id: 'eotm', photoIds: (eotm().photoIds || []).concat(ids) }));
+    toast(ids.length === 1 ? 'Photo added' : plural(ids.length, 'photo') + ' added');
+    queueSync(300);
+    A.eotmView();
+  },
+  eotmForm() {
+    const e = eotm();
+    openSheet('Citation', `
+      ${field("What did Grace do? (leave blank for a random one each month)", `<textarea id="eo-blurb" placeholder="e.g. For drenching 400 ewes in the rain while Ed was 'busy' at work">${esc(e.blurb || '')}</textarea>`)}
+      <label class="check"><input type="checkbox" id="eo-hide" ${e.hidden ? 'checked' : ''}> Hide the card from the home screen</label>
+      <button class="btn block" onclick="A.saveEotm()">Save</button>`);
+  },
+  saveEotm() {
+    put('settings', Object.assign({}, eotm(), { id: 'eotm', blurb: val('eo-blurb'), hidden: $('#eo-hide').checked }));
+    toast('Saved');
+    closeSheet();
   },
   farmForm() {
     openSheet('Farm name', field('Name of the farm', `<input id="fm-name" value="${esc(farmName())}" placeholder="e.g. the property name">`, 'Shows at the top of the app on everyone\'s phone.') + `<button class="btn block" onclick="A.saveFarm()">Save</button>`);
@@ -1698,6 +1788,7 @@ async function start() {
 
   $('#camin').addEventListener('change', e => A.photoTaken(e.target.files[0]));
   $('#filein').addEventListener('change', e => A.fileChosen(e.target.files[0]));
+  $('#eoin').addEventListener('change', e => { A.eotmAddPhotos([...e.target.files]); e.target.value = ''; });
   window.addEventListener('online', () => { pill(); queueSync(500); });
   window.addEventListener('offline', pill);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) queueSync(500); });
