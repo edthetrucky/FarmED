@@ -4,7 +4,7 @@
    when there's reception. */
 
 const VERSION = '1.0';
-const TABLES = ['mobs', 'moves', 'counts', 'treatments', 'paddocks', 'blocks', 'jobs', 'photos', 'classes', 'settings', 'machines', 'services'];
+const TABLES = ['mobs', 'moves', 'counts', 'treatments', 'paddocks', 'blocks', 'jobs', 'photos', 'classes', 'settings', 'machines', 'services', 'markings'];
 const farmName = () => (D.settings && D.settings.farm && D.settings.farm.name) || '';
 
 // DSE figures from the NSW Government stocking rates page; blank = not published there, set your own.
@@ -21,7 +21,10 @@ const DEFAULT_CLASSES = [
 ];
 const TREAT_TYPES = ['Drench', 'Vaccination', 'Lice / fly', 'Other'];
 const PHOTO_KINDS = ['Fence', 'Weeds', 'Water', 'Stock', 'Tree', 'Other'];
-const JOB_KINDS = ['General', 'Fence', 'Machinery', 'Stock', 'Water', 'Weeds'];
+const JOB_KINDS = ['General', 'Stock', 'Fence', 'Machinery', 'Water', 'Weeds'];
+const STOCK_TASKS = ['Drench', 'Vaccinate', 'Fly treat', 'Mark', 'Crutch', 'Shear', 'Wean', 'Preg scan', 'Other'];
+// stock jobs that, when ticked, open the Treat form
+const TASK_TREAT = { 'Drench': 'Drench', 'Vaccinate': 'Vaccination', 'Fly treat': 'Lice / fly' };
 const COUNT_REASONS = [
   ['born', 'Born / marked', 1], ['bought', 'Bought', 1],
   ['died', 'Died', -1], ['sold', 'Sold', -1], ['fix', 'Recount (set the total)', 0],
@@ -132,7 +135,7 @@ function put(t, rec) {
   return rec;
 }
 // the sheet hands everything back as text, so turn number fields back into numbers
-const NUMS = ['change', 'whp', 'esi', 'areaHa', 'areaCalc', 'dse', 'lat', 'lng', 'acc', '_srv'];
+const NUMS = ['count', 'change', 'whp', 'esi', 'areaHa', 'areaCalc', 'dse', 'lat', 'lng', 'acc', '_srv'];
 function norm(r) {
   NUMS.forEach(k => { if (r[k] !== undefined && r[k] !== '' && r[k] !== null && typeof r[k] !== 'number') { const n = Number(r[k]); r[k] = isNaN(n) ? r[k] : n; } });
   ['id', 'mobId', 'to', 'paddockId', 'classId', 'photoId', 'jobId', 'name', 'title', 'note', 'notes', 'product'].forEach(k => { if (typeof r[k] === 'number') r[k] = String(r[k]); });
@@ -484,7 +487,7 @@ function pgHome() {
   const whp = activeWithholding();
   const whpMobs = new Set(whp.map(x => x.mobId)).size;
   const jobs = live('jobs');
-  const open = jobs.filter(j => !j.done).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  const open = sortJobs(jobs.filter(j => !j.done));
   const done = jobs.filter(j => j.done).sort((a, b) => String(b.doneDate || '').localeCompare(String(a.doneDate || ''))).slice(0, 8);
   const head = sp => activeMobs().filter(m => m.species === sp).reduce((s, m) => s + Math.max(0, mobHead(m.id)), 0);
   return `
@@ -503,6 +506,31 @@ function pgHome() {
     ${done.length ? `<h2 class="muted">Recently done</h2>${done.map(jobCard).join('')}` : ''}
   `;
 }
+const jobMobs = j => (j.mobIds || []).map(id => D.mobs[id]).filter(m => m && !m.deleted);
+const jobLeft = j => jobMobs(j).filter(m => !(j.mobsDone || {})[m.id]);
+function sortJobs(list) {
+  // jobs with a do-by date first (soonest at the top), then newest
+  return list.sort((a, b) => {
+    if (a.dueDate && b.dueDate) return a.dueDate.localeCompare(b.dueDate);
+    if (a.dueDate) return -1;
+    if (b.dueDate) return 1;
+    return String(b.at).localeCompare(String(a.at));
+  });
+}
+function dueBadge(j) {
+  if (!j.dueDate || j.done) return '';
+  const t = today();
+  if (j.dueDate < t) return `<span class="badge warn">Overdue · was due ${fmtDate(j.dueDate)}</span>`;
+  if (j.dueDate === t) return `<span class="badge amber">Due today</span>`;
+  return `<span class="badge grey">Do by ${fmtDate(j.dueDate)}</span>`;
+}
+function stockLine(j) {
+  const ms = jobMobs(j);
+  if (!ms.length) return '';
+  const done = j.mobsDone || {};
+  return ms.map(m => `${done[m.id] ? '✓ ' : ''}${esc(m.name)} <span class="muted">(${esc(locName(mobLoc(m.id)))})</span>`).join('<br>')
+    + (ms.length > 1 && !j.done ? `<br><b>${ms.filter(m => done[m.id]).length} of ${ms.length} mobs done</b>` : '');
+}
 function jobCard(j) {
   const p = D.paddocks[j.paddockId];
   const mc = D.machines[j.machineId];
@@ -510,7 +538,8 @@ function jobCard(j) {
     <button class="tick ${j.done ? 'done' : ''}" onclick="A.toggleJob('${j.id}')" aria-label="Done">${j.done ? ic('check') : ''}</button>
     <div class="grow tap" onclick="A.jobView('${j.id}')">
       <div class="title">${esc(j.title)}</div>
-      <div class="sub">${[mc && !mc.deleted ? mc.name : (j.kind && j.kind !== 'General' ? j.kind : ''), p ? p.name : '', j.done ? 'Done ' + fmtDate(j.doneDate) : ''].filter(Boolean).map(esc).join(' · ')}</div>
+      ${j.kind === 'Stock' && jobMobs(j).length ? `<div class="sub">${stockLine(j)}</div>${j.done ? `<div class="sub">Done ${fmtDate(j.doneDate)}</div>` : ''}` : `<div class="sub">${[mc && !mc.deleted ? mc.name : (j.kind && j.kind !== 'General' ? j.kind : ''), p ? p.name : '', j.done ? 'Done ' + fmtDate(j.doneDate) : ''].filter(Boolean).map(esc).join(' · ')}</div>`}
+      ${dueBadge(j) ? `<div class="badges">${dueBadge(j)}</div>` : ''}
       ${j.notes && !j.done ? `<div class="sub small" style="font-style:italic">${esc(j.notes.length > 80 ? j.notes.slice(0, 80) + '…' : j.notes)}</div>` : ''}
     </div>
     ${j.photoId && D.photos[j.photoId] ? `<span onclick="A.photoView('${j.photoId}')">${photoImg(j.photoId)}</span>` : ''}
@@ -598,6 +627,10 @@ function pgMob(r) {
     const e = treatEnds(x);
     ev.push({ date: x.date, at: x.at, txt: `<b>${esc(x.kind)}</b>: ${esc(x.product)}${x.dose ? ' · ' + esc(x.dose) : ''}${e.whpEnd ? ` · WHP clear ${fmtDate(e.whpEnd)}` : ''}${e.esiEnd ? ` · ESI clear ${fmtDate(e.esiEnd)}` : ''}${x.note ? ' · ' + esc(x.note) : ''}` });
   });
+  live('markings').filter(x => x.mobId === m.id).forEach(x => ev.push({ date: x.date, at: x.at, txt: `<b>Marked</b>: ${x.count}${x.note ? ' · ' + esc(x.note) : ''}` }));
+  live('jobs').filter(j => j.kind === 'Stock' && (j.mobsDone || {})[m.id] && !TASK_TREAT[j.task] && j.task !== 'Mark')
+    .forEach(j => ev.push({ date: j.mobsDone[m.id], at: j.updated, txt: `<b>${esc(j.task || 'Job')}</b> done${j.title && j.title.indexOf(j.task) !== 0 ? ' · ' + esc(j.title) : ''}` }));
+  const mobJobs = sortJobs(live('jobs').filter(j => !j.done && (j.mobIds || []).includes(m.id) && !(j.mobsDone || {})[m.id]));
   ev.sort((a, b) => -byDateAt(a, b));
   return `<a class="back" href="#/mobs">${ic('back')}Mobs</a>
     <div class="row"><h1>${esc(m.name)}</h1><div class="head" style="font-size:32px">${s.head}</div></div>
@@ -619,6 +652,8 @@ function pgMob(r) {
       <button class="btn ghost" onclick="A.mergeForm('${m.id}')">Join to another</button>
       <button class="btn ghost" onclick="A.mobForm('${m.id}')">Edit</button>
     </div>`}
+    ${m.archived ? '' : `<h2>Jobs for this mob <button class="btn small" onclick="A.jobForm(null,{kind:'Stock',mobIds:['${m.id}']})">${ic('plus')}Add</button></h2>
+    ${mobJobs.map(jobCard).join('') || '<div class="empty">Nothing waiting.</div>'}`}
     <h2>History</h2>
     <div class="card"><ul class="tl">${ev.map(e => `<li><div class="when">${fmtDate(e.date)}</div><div>${e.txt}</div></li>`).join('') || '<li>No history yet</li>'}</ul></div>
     <div class="btnrow" style="margin-top:18px">
@@ -752,7 +787,7 @@ function pgMore() {
 }
 
 function pgBin() {
-  const names = { mobs: 'Mob', paddocks: 'Paddock', blocks: 'Block', jobs: 'Job', photos: 'Photo', treatments: 'Treatment', classes: 'Class', machines: 'Machine', services: 'Service' };
+  const names = { mobs: 'Mob', paddocks: 'Paddock', blocks: 'Block', jobs: 'Job', photos: 'Photo', treatments: 'Treatment', classes: 'Class', machines: 'Machine', services: 'Service', markings: 'Marking' };
   const items = [];
   Object.keys(names).forEach(t => Object.values(D[t]).filter(r => r.deleted).forEach(r => items.push({ t, r })));
   items.sort((a, b) => String(b.r.updated).localeCompare(String(a.r.updated)));
@@ -789,7 +824,8 @@ function renderWelcome() {
 const A = {
   closeSheet: () => closeSheet(),
   go: h => go(h),
-  chip(el) { el.parentElement.querySelectorAll('.chip').forEach(c => c.classList.remove('on')); el.classList.add('on'); if (el.parentElement.dataset.chips === 'pkind') { const j = $('#ph-job'); if (j) j.checked = el.dataset.v === 'Fence'; } },
+  chip(el) { el.parentElement.querySelectorAll('.chip').forEach(c => c.classList.remove('on')); el.classList.add('on'); if (el.parentElement.dataset.chips === 'pkind') { const j = $('#ph-job'); if (j) j.checked = el.dataset.v === 'Fence'; }
+    if (el.parentElement.dataset.chips === 'jkind') { const s = $('#jb-stock'), o = $('#jb-other'); if (s) s.hidden = el.dataset.v !== 'Stock'; if (o) o.hidden = el.dataset.v === 'Stock'; const t = $('#jb-tlabel'); if (t) t.textContent = el.dataset.v === 'Stock' ? 'Extra detail (optional)' : 'What needs doing'; const ti = $('#jb-title'); if (ti) ti.placeholder = el.dataset.v === 'Stock' ? 'e.g. Use the new drench' : 'e.g. Fix gate at the hut'; } },
   mobFilter(f) { mobFilter = f; render(); },
   padTab(t) { padTab = t; render(); },
   syncNow() { if (!CFG.api) { toast('Not connected to Google yet'); return; } syncErr = null; sync(); },
@@ -856,14 +892,16 @@ const A = {
   },
 
   /* treat */
-  treatForm(mobId) {
+  treatForm(mobId, ctx) {
     if (!activeMobs().length) return toast('Add a mob first (Mobs tab)');
+    treatCtx = ctx || null;
+    const pre = Array.isArray(mobId) ? mobId : [mobId];
     const products = [...new Set(live('treatments').map(x => x.product).filter(Boolean))];
     const ms = activeMobs().sort(byName);
     openSheet('Treat mob', `
       <label class="fld"><span>Which mobs</span></label>
-      <div class="card" style="padding:4px 14px">${ms.map(m => `<label class="check"><input type="checkbox" name="tr-mob" value="${m.id}" ${m.id === mobId ? 'checked' : ''}> ${esc(m.name)} <span class="muted small">(${mobHead(m.id)} ${esc(cls(m.classId).name)})</span></label>`).join('')}</div>
-      ${field('What', chips('tkind', TREAT_TYPES, 'Drench'))}
+      <div class="card" style="padding:4px 14px">${ms.map(m => `<label class="check"><input type="checkbox" name="tr-mob" value="${m.id}" ${pre.includes(m.id) ? 'checked' : ''}> ${esc(m.name)} <span class="muted small">(${mobHead(m.id)} ${esc(cls(m.classId).name)})</span></label>`).join('')}</div>
+      ${field('What', chips('tkind', TREAT_TYPES, (ctx && ctx.kind) || 'Drench'))}
       ${field('Product', `<input id="tr-prod" list="tr-prods" placeholder="e.g. product name" oninput="A.productFill()"><datalist id="tr-prods">${products.map(p => `<option value="${esc(p)}">`).join('')}</datalist>`)}
       ${field('Dose (optional)', `<input id="tr-dose" placeholder="e.g. 10 mL/head">`)}
       ${field('Meat withholding period (days)', `<input id="tr-whp" type="number" inputmode="numeric" min="0" placeholder="from the label">`)}
@@ -888,7 +926,13 @@ const A = {
     if (!mobs.length) return toast('Tick at least one mob');
     if (!product) return toast('What product?');
     const base = { kind: chipVal('tkind') || 'Other', product, dose: val('tr-dose'), whp: Number(val('tr-whp') || 0), esi: Number(val('tr-esi') || 0), date: val('tr-date') || today(), note: val('tr-note') };
+    if (treatCtx) base.jobId = treatCtx.jobId;
     mobs.forEach(mobId => put('treatments', Object.assign({ mobId }, base)));
+    if (treatCtx && D.jobs[treatCtx.jobId]) {
+      const jm = D.jobs[treatCtx.jobId].mobIds || [];
+      finishStock(treatCtx.jobId, mobs.filter(m => jm.includes(m)), base.date);
+    }
+    treatCtx = null;
     toast(`Saved for ${plural(mobs.length, 'mob')}`);
     closeSheet();
   },
@@ -1023,34 +1067,99 @@ const A = {
   /* jobs */
   jobForm(id, preset = {}) {
     const j = id ? D.jobs[id] : Object.assign({ kind: 'General' }, preset);
+    const stock = j.kind === 'Stock';
+    const ms = activeMobs().sort(byName);
     openSheet(id ? 'Edit job' : 'New job', `
-      ${field('What needs doing', `<input id="jb-title" value="${esc(j.title || '')}" placeholder="e.g. Fix gate at the hut">`)}
       ${field('Type', chips('jkind', JOB_KINDS, j.kind || 'General'))}
-      ${field('Machine (optional)', `<select id="jb-mach" onchange="if(this.value){const c=document.querySelector('[data-chips=jkind] .chip[data-v=Machinery]');if(c)A.chip(c);}">${machOptions(j.machineId)}</select>`)}
-      ${field('Paddock (optional)', `<select id="jb-pad">${padOptions(j.paddockId)}</select>`)}
+      <div id="jb-stock" ${stock ? '' : 'hidden'}>
+        ${field('What needs doing', chips('stask', STOCK_TASKS, j.task || ''))}
+        <label class="fld"><span>Which mobs</span></label>
+        <div class="card" style="padding:4px 14px">${ms.map(m => `<label class="check"><input type="checkbox" name="jb-mob" value="${m.id}" ${(j.mobIds || []).includes(m.id) ? 'checked' : ''}> ${esc(m.name)} <span class="muted small">${esc(locName(mobLoc(m.id)))}</span></label>`).join('') || '<p class="muted">No mobs yet.</p>'}</div>
+      </div>
+      <label class="fld"><span id="jb-tlabel">${stock ? 'Extra detail (optional)' : 'What needs doing'}</span><input id="jb-title" value="${esc(j.title || '')}" placeholder="${stock ? 'e.g. Use the new drench' : 'e.g. Fix gate at the hut'}"></label>
+      <div id="jb-other" ${stock ? 'hidden' : ''}>
+        ${field('Machine (optional)', `<select id="jb-mach" onchange="if(this.value){const c=document.querySelector('[data-chips=jkind] .chip[data-v=Machinery]');if(c)A.chip(c);}">${machOptions(j.machineId)}</select>`)}
+        ${field('Paddock (optional)', `<select id="jb-pad">${padOptions(j.paddockId)}</select>`)}
+      </div>
+      ${field('Do by (optional)', `<input type="date" id="jb-due" value="${esc(j.dueDate || '')}">`)}
       ${field('Notes (optional)', `<textarea id="jb-notes" placeholder="e.g. Hoses bought, in the shed">${esc(j.notes || '')}</textarea>`)}
       <button class="btn block" onclick="A.saveJob(${id ? `'${id}'` : ''})">${id ? 'Save' : 'Add job'}</button>`);
   },
   saveJob(id) {
-    const title = val('jb-title');
-    if (!title) return toast('What needs doing?');
-    const rec = Object.assign({}, id ? D.jobs[id] : { done: false }, { title, kind: val('jb-mach') ? 'Machinery' : (chipVal('jkind') || 'General'), machineId: val('jb-mach'), paddockId: val('jb-pad'), notes: val('jb-notes') });
+    let title = val('jb-title');
+    const chosen = chipVal('jkind') || 'General';
+    let extra;
+    if (chosen === 'Stock') {
+      const task = chipVal('stask');
+      const mobIds = [...document.querySelectorAll('input[name=jb-mob]:checked')].map(i => i.value);
+      if (!task) return toast('What needs doing? (Drench, Mark…)');
+      if (!mobIds.length) return toast('Tick at least one mob');
+      const names = mobIds.map(i => D.mobs[i].name);
+      const auto = `${task === 'Mark' ? 'Mark' : task} – ${names.length === 1 ? names[0] : names.length + ' mobs'}`;
+      title = title ? `${task}: ${title}` : auto;
+      extra = { kind: 'Stock', task, mobIds, machineId: '', paddockId: '' };
+    } else {
+      if (!title) return toast('What needs doing?');
+      extra = { kind: val('jb-mach') ? 'Machinery' : chosen, machineId: val('jb-mach'), paddockId: val('jb-pad'), task: '', mobIds: [] };
+    }
+    const rec = Object.assign({}, id ? D.jobs[id] : { done: false, mobsDone: {} }, extra, { title, dueDate: val('jb-due'), notes: val('jb-notes') });
     put('jobs', rec);
     toast(id ? 'Saved' : 'Job added');
     closeSheet();
   },
   toggleJob(id) {
     const j = D.jobs[id];
-    put('jobs', Object.assign({}, j, { done: !j.done, doneDate: !j.done ? today() : '', doneBy: !j.done ? CFG.name : '' }));
+    if (!j.done && j.kind === 'Stock' && jobMobs(j).length) {
+      const left = jobLeft(j);
+      if (left.length > 1) {
+        return openSheet('Which mob is done?', `
+          <p class="muted">${esc(j.task || 'Job')}: tick off one mob, or all of them.</p>
+          ${left.map(m => `<button class="btn block ghost" style="margin-bottom:8px" onclick="A.stockDone('${id}','${m.id}')">${esc(m.name)} <span class="small">(${esc(locName(mobLoc(m.id)))})</span></button>`).join('')}
+          <button class="btn block" onclick="A.stockDone('${id}','ALL')">All of them</button>`);
+      }
+      return A.stockDone(id, 'ALL');
+    }
+    put('jobs', Object.assign({}, j, { done: !j.done, doneDate: !j.done ? today() : '', doneBy: !j.done ? CFG.name : '', mobsDone: j.done ? {} : j.mobsDone || {} }));
     if (!j.done) toast('Done ✓');
     if (sheetOpen) closeSheet(); else render();
+  },
+  stockDone(jobId, which) {
+    const j = D.jobs[jobId];
+    const mobIds = which === 'ALL' ? jobLeft(j).map(m => m.id) : [which];
+    if (TASK_TREAT[j.task]) return A.treatForm(mobIds, { jobId, kind: TASK_TREAT[j.task] });
+    if (j.task === 'Mark') return A.markForm(jobId, mobIds);
+    finishStock(jobId, mobIds, today());
+    toast('Done ✓');
+    if (sheetOpen) closeSheet(); else render();
+  },
+  markForm(jobId, mobIds) {
+    openSheet('Marking', `
+      ${mobIds.map(id => field(`${D.mobs[id].name}: how many marked?`, `<input id="mk-${id}" type="number" inputmode="numeric" min="0">`)).join('')}
+      ${field('Date', dateInput('mk-date'))}
+      <label class="check"><input type="checkbox" id="mk-add"> Add them to the mob's head count</label>
+      <p class="hint">Tick this if the lambs or calves are counted as part of this mob.</p>
+      <button class="btn block" onclick="A.saveMark('${jobId}','${mobIds.join(',')}')">Save</button>`);
+  },
+  saveMark(jobId, ids) {
+    const mobIds = ids.split(','), date = val('mk-date') || today(), add = $('#mk-add').checked;
+    for (const id of mobIds) if (val('mk-' + id) === '') return toast('Put a number in for each mob (0 is fine)');
+    mobIds.forEach(id => {
+      const n = parseInt(val('mk-' + id), 10) || 0;
+      put('markings', { mobId: id, date, count: n, jobId });
+      if (add && n > 0) put('counts', { mobId: id, date, change: n, reason: 'born', note: 'Marked' });
+    });
+    finishStock(jobId, mobIds, date);
+    toast('Marking saved');
+    closeSheet();
   },
   jobView(id) {
     const j = D.jobs[id], p = D.paddocks[j.paddockId], mc = D.machines[j.machineId];
     openSheet(j.title, `
       ${j.photoId && D.photos[j.photoId] ? `<div onclick="A.photoView('${j.photoId}')">${photoImg(j.photoId, 'thumb', 'photo-big')}</div><br>` : ''}
       <div class="card"><dl class="kv">
-        <dt>Type</dt><dd>${esc(j.kind || 'General')}</dd>
+        <dt>Type</dt><dd>${esc(j.kind || 'General')}${j.task ? ' · ' + esc(j.task) : ''}</dd>
+        ${jobMobs(j).length ? `<dt>Mobs</dt><dd>${stockLine(j)}</dd>` : ''}
+        ${j.dueDate ? `<dt>Do by</dt><dd>${fmtDate(j.dueDate)}</dd>` : ''}
         ${mc && !mc.deleted ? `<dt>Machine</dt><dd><a href="#/machine/${mc.id}" onclick="A.go('#/machine/${mc.id}');return false">${esc(mc.name)}</a></dd>` : ''}
         ${p ? `<dt>Paddock</dt><dd>${esc(p.name)}</dd>` : ''}
         <dt>Added</dt><dd>${fmtDate(String(j.at).slice(0, 10))}${j.by ? ' by ' + esc(j.by) : ''}</dd>
@@ -1372,6 +1481,15 @@ const A = {
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   },
 };
+let treatCtx = null;
+function finishStock(jobId, mobIds, date) {
+  const j = D.jobs[jobId];
+  if (!j || !mobIds.length) return;
+  const mobsDone = Object.assign({}, j.mobsDone || {});
+  mobIds.forEach(id => { mobsDone[id] = date; });
+  const all = jobMobs(j).every(m => mobsDone[m.id]);
+  put('jobs', Object.assign({}, j, { mobsDone, done: all, doneDate: all ? date : '', doneBy: all ? CFG.name : '' }));
+}
 let gpsPromise = null, pendingFix = null, pendingPhoto = null, newPadPts = null, importShapes = null, shareLinks = {};
 async function apiCheck() { return api({ action: 'ping' }, 20000); }
 
