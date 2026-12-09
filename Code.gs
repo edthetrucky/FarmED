@@ -11,8 +11,15 @@
  */
 
 var TABLES = ['mobs', 'moves', 'counts', 'treatments', 'paddocks', 'blocks',
-              'jobs', 'photos', 'classes', 'settings'];
-var VERSION = 1;
+              'jobs', 'photos', 'classes', 'settings',
+              'machines', 'services'];
+var VERSION = 2;
+
+// any lower-case table name the app sends is allowed, so new app features
+// never need this script changed again
+function validTable_(t) {
+  return typeof t === 'string' && /^[a-z][a-z0-9_]{1,30}$/.test(t);
+}
 
 // ---------- one-off setup (run from the editor) ----------
 function setup() {
@@ -118,7 +125,7 @@ function sync_(req, role) {
     // group incoming changes by table
     var byTable = {};
     changes.forEach(function (c) {
-      if (TABLES.indexOf(c.t) < 0 || !c.r || !c.r.id) return;
+      if (!validTable_(c.t) || !c.r || !c.r.id) return;
       (byTable[c.t] = byTable[c.t] || []).push(c.r);
     });
 
@@ -180,9 +187,9 @@ function sync_(req, role) {
     // send back everything changed since the phone last synced
     var since = Number(req.since || 0);
     var rows = {};
-    TABLES.forEach(function (t) {
-      var sh = ss.getSheetByName(t);
-      if (!sh) return;
+    ss.getSheets().forEach(function (sh) {
+      var t = sh.getName();
+      if (!validTable_(t)) return;
       var d = sh.getDataRange().getValues();
       if (d.length < 2) return;
       var h = d[0].map(String);

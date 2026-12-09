@@ -4,7 +4,7 @@
    when there's reception. */
 
 const VERSION = '1.0';
-const TABLES = ['mobs', 'moves', 'counts', 'treatments', 'paddocks', 'blocks', 'jobs', 'photos', 'classes', 'settings'];
+const TABLES = ['mobs', 'moves', 'counts', 'treatments', 'paddocks', 'blocks', 'jobs', 'photos', 'classes', 'settings', 'machines', 'services'];
 const farmName = () => (D.settings && D.settings.farm && D.settings.farm.name) || '';
 
 // DSE figures from the NSW Government stocking rates page; blank = not published there, set your own.
@@ -44,6 +44,7 @@ const ICONS = {
   draw: '<path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M14 7l3 3"/>',
   upload: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>',
   warn: '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.01"/>',
+  tool: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3 17.8 6.2 21l6.3-6.3a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>',
   pin: '<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
 };
 const ic = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[n] || ''}</svg>`;
@@ -466,11 +467,11 @@ function render() {
   $('#view').hidden = isMap;
   document.querySelectorAll('#tabs a').forEach(a => {
     const tab = a.dataset.tab;
-    const on = tab === r.page || (tab === 'mobs' && r.page === 'mob') || (tab === 'paddocks' && (r.page === 'paddock' || r.page === 'block'));
+    const on = tab === r.page || (tab === 'mobs' && r.page === 'mob') || (tab === 'paddocks' && (r.page === 'paddock' || r.page === 'block')) || (tab === 'machinery' && r.page === 'machine');
     a.classList.toggle('on', on);
   });
   if (isMap) { MapV.show(r.q); return; }
-  const pages = { home: pgHome, mobs: pgMobs, mob: pgMob, paddocks: pgPaddocks, paddock: pgPaddock, withholding: pgWithholding, more: pgMore, bin: pgBin, oldmobs: pgOldMobs };
+  const pages = { home: pgHome, mobs: pgMobs, mob: pgMob, paddocks: pgPaddocks, paddock: pgPaddock, withholding: pgWithholding, more: pgMore, machinery: pgMachinery, machine: pgMachine, bin: pgBin, oldmobs: pgOldMobs };
   const fn = pages[r.page] || pgHome;
   const v = $('#view');
   v.innerHTML = fn(r);
@@ -504,14 +505,57 @@ function pgHome() {
 }
 function jobCard(j) {
   const p = D.paddocks[j.paddockId];
+  const mc = D.machines[j.machineId];
   return `<div class="card job ${j.done ? 'done' : ''}">
     <button class="tick ${j.done ? 'done' : ''}" onclick="A.toggleJob('${j.id}')" aria-label="Done">${j.done ? ic('check') : ''}</button>
     <div class="grow tap" onclick="A.jobView('${j.id}')">
       <div class="title">${esc(j.title)}</div>
-      <div class="sub">${[j.kind && j.kind !== 'General' ? j.kind : '', p ? p.name : '', j.done ? 'Done ' + fmtDate(j.doneDate) : ''].filter(Boolean).map(esc).join(' · ')}</div>
+      <div class="sub">${[mc && !mc.deleted ? mc.name : (j.kind && j.kind !== 'General' ? j.kind : ''), p ? p.name : '', j.done ? 'Done ' + fmtDate(j.doneDate) : ''].filter(Boolean).map(esc).join(' · ')}</div>
+      ${j.notes && !j.done ? `<div class="sub small" style="font-style:italic">${esc(j.notes.length > 80 ? j.notes.slice(0, 80) + '…' : j.notes)}</div>` : ''}
     </div>
     ${j.photoId && D.photos[j.photoId] ? `<span onclick="A.photoView('${j.photoId}')">${photoImg(j.photoId)}</span>` : ''}
   </div>`;
+}
+
+function machOptions(sel) {
+  return `<option value="">— None —</option>` + live('machines').sort(byName).map(m => `<option value="${m.id}" ${m.id === sel ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
+}
+
+/* machinery */
+function pgMachinery() {
+  const list = live('machines').sort(byName);
+  return `<h1>Machinery</h1>
+    ${list.map(m => {
+      const open = live('jobs').filter(j => j.machineId === m.id && !j.done);
+      const last = live('services').filter(s => s.machineId === m.id).sort((a, b) => b.date.localeCompare(a.date))[0];
+      return `<div class="card tap" onclick="location.hash='#/machine/${m.id}'">
+        <div class="row"><div class="title">${esc(m.name)}</div>${open.length ? `<span class="badge amber">${plural(open.length, 'job')}</span>` : ''}</div>
+        <div class="sub">${last ? 'Last service ' + fmtDate(last.date) : 'No services logged'}</div>
+        ${open.length ? `<div class="sub">${open.slice(0, 3).map(j => '• ' + esc(j.title)).join('<br>')}</div>` : ''}
+      </div>`;
+    }).join('') || '<div class="empty">No machines yet.<br>Add the sprayer, tractor, quad and the rest.</div>'}
+    <button class="btn block" onclick="A.machForm()">${ic('plus')}Add a machine</button>`;
+}
+function pgMachine(r) {
+  const m = D.machines[r.id];
+  if (!m || m.deleted) return `<a class="back" href="#/machinery">${ic('back')}Machinery</a><div class="empty">That machine has been deleted.</div>`;
+  const jobs = live('jobs').filter(j => j.machineId === m.id);
+  const open = jobs.filter(j => !j.done).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  const hist = [];
+  live('services').filter(s => s.machineId === m.id).forEach(s => hist.push({ date: s.date, at: s.at, html: `<b>${esc(s.what)}</b>${s.notes ? '<br><span class="muted small">' + esc(s.notes) + '</span>' : ''}`, click: `A.serviceForm('${m.id}','${s.id}')` }));
+  jobs.filter(j => j.done).forEach(j => hist.push({ date: j.doneDate || String(j.at).slice(0, 10), at: j.at, html: `${ic('check')} ${esc(j.title)}${j.doneBy ? ' <span class="muted small">· ' + esc(j.doneBy) + '</span>' : ''}`, click: `A.jobView('${j.id}')` }));
+  hist.sort((a, b) => -byDateAt(a, b));
+  return `<a class="back" href="#/machinery">${ic('back')}Machinery</a>
+    <h1>${esc(m.name)}</h1>
+    ${m.notes ? `<div class="card" style="white-space:pre-wrap">${esc(m.notes)}</div>` : ''}
+    <h2>Needs doing <button class="btn small" onclick="A.jobForm(null,{machineId:'${m.id}',kind:'Machinery'})">${ic('plus')}Add</button></h2>
+    ${open.map(jobCard).join('') || '<div class="empty">Nothing to do on this one.</div>'}
+    <h2>History <button class="btn small ghost" onclick="A.serviceForm('${m.id}')">${ic('plus')}Log service</button></h2>
+    <div class="card"><ul class="tl">${hist.map(h => `<li onclick="${h.click}" style="cursor:pointer"><div class="when">${fmtDate(h.date)}</div><div>${h.html}</div></li>`).join('') || '<li>Nothing logged yet</li>'}</ul></div>
+    <div class="btnrow" style="margin-top:18px">
+      <button class="btn ghost" onclick="A.machForm('${m.id}')">Edit</button>
+      ${isOwner() ? `<button class="btn danger" onclick="A.del('machines','${m.id}','#/machinery')">Delete</button>` : ''}
+    </div>`;
 }
 
 let mobFilter = 'all';
@@ -708,23 +752,35 @@ function pgMore() {
 }
 
 function pgBin() {
-  const names = { mobs: 'Mob', paddocks: 'Paddock', blocks: 'Block', jobs: 'Job', photos: 'Photo', treatments: 'Treatment', classes: 'Class' };
+  const names = { mobs: 'Mob', paddocks: 'Paddock', blocks: 'Block', jobs: 'Job', photos: 'Photo', treatments: 'Treatment', classes: 'Class', machines: 'Machine', services: 'Service' };
   const items = [];
   Object.keys(names).forEach(t => Object.values(D[t]).filter(r => r.deleted).forEach(r => items.push({ t, r })));
   items.sort((a, b) => String(b.r.updated).localeCompare(String(a.r.updated)));
   return `<a class="back" href="#/more">${ic('back')}More</a><h1>Recycle bin</h1>
     <p class="muted">Nothing is ever wiped. Deleted things wait here and can be put back.</p>
-    ${items.map(({ t, r }) => `<div class="card"><div class="row"><div><div class="title">${esc(r.name || r.title || r.product || r.note || r.kind || 'Item')}</div><div class="sub">${names[t]} · deleted ${fmtDate(String(r.updated).slice(0, 10))}${r.by ? ' by ' + esc(r.by) : ''}</div></div>
+    ${items.map(({ t, r }) => `<div class="card"><div class="row"><div><div class="title">${esc(r.name || r.title || r.what || r.product || r.note || r.kind || 'Item')}</div><div class="sub">${names[t]} · deleted ${fmtDate(String(r.updated).slice(0, 10))}${r.by ? ' by ' + esc(r.by) : ''}</div></div>
       ${isOwner() ? `<button class="btn small ghost" onclick="A.restore('${t}','${r.id}')">Put back</button>` : ''}</div></div>`).join('') || '<div class="empty">Empty</div>'}`;
 }
 
+// read a sharing link (pasted or opened) and link this phone to the farm
+function applyJoin(text) {
+  const m = String(text || '').match(/#join=([^\s#]+)/);
+  if (!m) return false;
+  try {
+    const j = JSON.parse(atob(decodeURIComponent(m[1])));
+    if (!j.a || !j.k) return false;
+    CFG.api = j.a; CFG.key = j.k; CFG.role = j.r; saveCfg();
+    META.lastSrv = 0; saveMeta();
+    return true;
+  } catch (e) { return false; }
+}
 function renderWelcome() {
   $('#mapwrap').hidden = true; $('#view').hidden = false;
   $('#view').innerHTML = `<div class="welcome">
     <div class="logo">G'day</div>
     <p>This is FarmEd. Pop your first name in so everyone can see who did what.</p>
     ${field('Your name', `<input id="w-name" autocomplete="given-name" placeholder="e.g. Ed">`)}
-    ${CFG.api ? `<p class="muted">✓ This phone is linked to the farm.</p>` : `<p class="muted small">Not linked to the farm's Google Drive yet. You can still use it, and everything will send once you connect (More › Connect to Google).</p>`}
+    ${CFG.api ? `<p class="muted">✓ This phone is linked to the farm.</p>` : field('Got a link from Ed? Paste it here', `<input id="w-link" placeholder="https://…#join=…" autocomplete="off">`, 'Long-press the link in your text, tap Copy, then paste it here. Leave blank if you are setting up the farm yourself.')}
     <button class="btn block" onclick="A.saveName()">Start</button>
   </div>`;
 }
@@ -741,9 +797,11 @@ const A = {
   saveName() {
     const n = val('w-name') || val('n-name');
     if (!n) return toast('Put your name in');
+    if (val('w-link') && !applyJoin(val('w-link'))) return toast("That link doesn't look right. Copy the whole thing.");
     CFG.name = n; saveCfg();
     if (sheetOpen) closeSheet(); else render();
     pill();
+    if (CFG.api) sync();
   },
   farmForm() {
     openSheet('Farm name', field('Name of the farm', `<input id="fm-name" value="${esc(farmName())}" placeholder="e.g. the property name">`, 'Shows at the top of the app on everyone\'s phone.') + `<button class="btn block" onclick="A.saveFarm()">Save</button>`);
@@ -968,14 +1026,15 @@ const A = {
     openSheet(id ? 'Edit job' : 'New job', `
       ${field('What needs doing', `<input id="jb-title" value="${esc(j.title || '')}" placeholder="e.g. Fix gate at the hut">`)}
       ${field('Type', chips('jkind', JOB_KINDS, j.kind || 'General'))}
+      ${field('Machine (optional)', `<select id="jb-mach" onchange="if(this.value){const c=document.querySelector('[data-chips=jkind] .chip[data-v=Machinery]');if(c)A.chip(c);}">${machOptions(j.machineId)}</select>`)}
       ${field('Paddock (optional)', `<select id="jb-pad">${padOptions(j.paddockId)}</select>`)}
-      ${field('Notes (optional)', `<textarea id="jb-notes">${esc(j.notes || '')}</textarea>`)}
+      ${field('Notes (optional)', `<textarea id="jb-notes" placeholder="e.g. Hoses bought, in the shed">${esc(j.notes || '')}</textarea>`)}
       <button class="btn block" onclick="A.saveJob(${id ? `'${id}'` : ''})">${id ? 'Save' : 'Add job'}</button>`);
   },
   saveJob(id) {
     const title = val('jb-title');
     if (!title) return toast('What needs doing?');
-    const rec = Object.assign({}, id ? D.jobs[id] : { done: false }, { title, kind: chipVal('jkind') || 'General', paddockId: val('jb-pad'), notes: val('jb-notes') });
+    const rec = Object.assign({}, id ? D.jobs[id] : { done: false }, { title, kind: val('jb-mach') ? 'Machinery' : (chipVal('jkind') || 'General'), machineId: val('jb-mach'), paddockId: val('jb-pad'), notes: val('jb-notes') });
     put('jobs', rec);
     toast(id ? 'Saved' : 'Job added');
     closeSheet();
@@ -987,11 +1046,12 @@ const A = {
     if (sheetOpen) closeSheet(); else render();
   },
   jobView(id) {
-    const j = D.jobs[id], p = D.paddocks[j.paddockId];
+    const j = D.jobs[id], p = D.paddocks[j.paddockId], mc = D.machines[j.machineId];
     openSheet(j.title, `
       ${j.photoId && D.photos[j.photoId] ? `<div onclick="A.photoView('${j.photoId}')">${photoImg(j.photoId, 'thumb', 'photo-big')}</div><br>` : ''}
       <div class="card"><dl class="kv">
         <dt>Type</dt><dd>${esc(j.kind || 'General')}</dd>
+        ${mc && !mc.deleted ? `<dt>Machine</dt><dd><a href="#/machine/${mc.id}" onclick="A.go('#/machine/${mc.id}');return false">${esc(mc.name)}</a></dd>` : ''}
         ${p ? `<dt>Paddock</dt><dd>${esc(p.name)}</dd>` : ''}
         <dt>Added</dt><dd>${fmtDate(String(j.at).slice(0, 10))}${j.by ? ' by ' + esc(j.by) : ''}</dd>
         ${j.done ? `<dt>Done</dt><dd>${fmtDate(j.doneDate)}${j.doneBy ? ' by ' + esc(j.doneBy) : ''}</dd>` : ''}
@@ -1003,6 +1063,37 @@ const A = {
         ${j.photoId && D.photos[j.photoId] && D.photos[j.photoId].lat ? `<button class="btn ghost" onclick="A.go('#/map?photo=${j.photoId}')">${ic('pin')}Map</button>` : ''}
         ${isOwner() ? `<button class="btn danger" onclick="A.del('jobs','${id}')">Delete</button>` : ''}
       </div>`);
+  },
+
+  /* machinery */
+  machForm(id) {
+    const m = id ? D.machines[id] : {};
+    openSheet(id ? 'Edit machine' : 'Add a machine', `
+      ${field('Name', `<input id="mc-name" value="${esc(m.name || '')}" placeholder="e.g. Boom sprayer">`)}
+      ${field('Notes (optional)', `<textarea id="mc-notes" placeholder="Make and model, oil type, filter numbers, anything handy">${esc(m.notes || '')}</textarea>`)}
+      <button class="btn block" onclick="A.saveMach(${id ? `'${id}'` : ''})">${id ? 'Save' : 'Add machine'}</button>`);
+  },
+  saveMach(id) {
+    const name = val('mc-name');
+    if (!name) return toast('Name the machine');
+    const m = put('machines', Object.assign({}, id ? D.machines[id] : {}, { name, notes: val('mc-notes') }));
+    if (id) { toast('Saved'); closeSheet(); } else go('#/machine/' + m.id);
+  },
+  serviceForm(machineId, id) {
+    const s = id ? D.services[id] : {};
+    openSheet(id ? 'Service' : 'Log a service', `
+      ${field('What was done', `<input id="sv-what" value="${esc(s.what || '')}" placeholder="e.g. Oil and filters changed">`)}
+      ${field('Date', dateInput('sv-date', s.date))}
+      ${field('Notes (optional)', `<textarea id="sv-notes" placeholder="Hours, parts used, cost">${esc(s.notes || '')}</textarea>`)}
+      <button class="btn block" onclick="A.saveService('${machineId}'${id ? `,'${id}'` : ''})">Save</button>
+      ${id && isOwner() ? `<button class="btn block danger" style="margin-top:10px" onclick="A.del('services','${id}')">Delete</button>` : ''}`);
+  },
+  saveService(machineId, id) {
+    const what = val('sv-what');
+    if (!what) return toast('What was done?');
+    put('services', Object.assign({}, id ? D.services[id] : {}, { machineId, what, date: val('sv-date') || today(), notes: val('sv-notes') }));
+    toast('Saved');
+    closeSheet();
   },
 
   /* photos */
@@ -1223,12 +1314,17 @@ const A = {
   /* connection & sharing */
   connectForm() {
     openSheet('Connect to Google', `
-      <p class="muted">Paste the two things from the setup guide. If someone sent you a link, just open that link instead.</p>
+      ${field('Got a sharing link? Paste it here', `<input id="cn-link" placeholder="https://…#join=…" autocomplete="off">`)}
+      <p class="muted">Or paste the two things from the setup guide:</p>
       ${field('Web app link', `<input id="cn-api" value="${esc(CFG.api || '')}" placeholder="https://script.google.com/macros/s/…/exec">`)}
       ${field('Key', `<input id="cn-key" value="${esc(CFG.key || '')}" autocomplete="off">`)}
       <button class="btn block" onclick="A.saveConnect()">Test and save</button>`);
   },
   async saveConnect() {
+    if (val('cn-link')) {
+      if (!applyJoin(val('cn-link'))) return toast("That link doesn't look right. Copy the whole thing.");
+      toast('Linked to the farm'); closeSheet(); sync(); return;
+    }
     const api = val('cn-api'), key = val('cn-key');
     if (!/^https:\/\//.test(api) || !key) return toast('Paste both the link and the key');
     const old = { api: CFG.api, key: CFG.key };
@@ -1256,7 +1352,8 @@ const A = {
           <button class="btn block" onclick="A.share('helper')">Send helper link</button></div>
         <div class="card"><b>Full access link</b><p class="muted small">Same as you, including deleting. Only send to someone you trust with that, like Grace.</p>
           <button class="btn block ghost" onclick="A.share('owner')">Send full access link</button></div>
-        <p class="muted small">Anyone with a link can get into the farm records, so only send them by text or email to family.</p>`);
+        <p class="muted small">Anyone with a link can get into the farm records, so only send them by text or email to family.</p>
+        <p class="muted small"><b>iPhone:</b> once FarmEd is on the home screen, open it and paste the link in when it asks. iPhones keep home screen apps separate from Safari.</p>`);
     } catch (e) { toast("Couldn't get links: " + e.message); }
   },
   async share(which) {
@@ -1468,7 +1565,7 @@ const MapV = {
 /* ---------------- start up ---------------- */
 async function start() {
   // tab icons
-  const tabIcons = { home: ['home', 'Home'], map: ['map', 'Map'], mobs: ['mob', 'Mobs'], paddocks: ['paddock', 'Paddocks'], more: ['more', 'More'] };
+  const tabIcons = { home: ['home', 'Home'], map: ['map', 'Map'], mobs: ['mob', 'Mobs'], paddocks: ['paddock', 'Paddocks'], machinery: ['tool', 'Machinery'], more: ['more', 'More'] };
   document.querySelectorAll('#tabs a').forEach(a => { const [i, t] = tabIcons[a.dataset.tab]; a.innerHTML = ic(i) + t; });
   const tools = document.querySelectorAll('#maptools .mapbtn');
   tools[0].innerHTML = ic('locate'); tools[1].innerHTML = ic('draw'); tools[2].innerHTML = ic('upload');
@@ -1476,13 +1573,8 @@ async function start() {
   await loadAll();
 
   // opened from a sharing link?
-  const m = location.hash.match(/^#join=(.+)$/);
-  if (m) {
-    try {
-      const j = JSON.parse(atob(decodeURIComponent(m[1])));
-      CFG.api = j.a; CFG.key = j.k; CFG.role = j.r; await saveCfg();
-      META.lastSrv = 0; saveMeta();
-    } catch (e) { /* bad link */ }
+  if (/^#join=/.test(location.hash)) {
+    applyJoin(location.hash);
     history.replaceState(null, '', location.pathname + '#/');
   }
 

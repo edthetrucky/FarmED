@@ -53,12 +53,12 @@ main#view {
 #tabs {
   position: fixed; inset: auto 0 0 0; z-index: 900;
   height: calc(var(--tabs-h) + var(--safe-b)); padding-bottom: var(--safe-b);
-  display: grid; grid-template-columns: repeat(5, 1fr);
+  display: grid; grid-template-columns: repeat(6, 1fr);
   background: #fff; border-top: 1px solid var(--line);
 }
 #tabs a {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-  color: var(--ink-2); text-decoration: none; font-size: 12px; font-weight: 600;
+  color: var(--ink-2); text-decoration: none; font-size: 11px; font-weight: 600;
 }
 #tabs a .ic { width: 26px; height: 26px; }
 #tabs a.on { color: var(--green); }

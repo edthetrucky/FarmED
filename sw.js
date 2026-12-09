@@ -1,5 +1,5 @@
 // FarmEd offline helper: keeps the app and viewed map tiles on the phone.
-const APP = 'farmed-app-v2';
+const APP = 'farmed-app-v4';
 const TILES = 'farmed-tiles-v1';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.json', 'icon-192.png', 'icon-180.png',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js',
