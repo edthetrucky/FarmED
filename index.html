@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FarmEd</title>
+<meta name="theme-color" content="#1f4d3a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="FarmEd">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top">
+  <div class="brand">FarmEd</div>
+  <button id="syncpill" class="pill" onclick="A.syncNow()">…</button>
+</header>
+
+<main id="view"></main>
+
+<div id="mapwrap" hidden>
+  <div id="map"></div>
+  <div id="maptools">
+    <button class="mapbtn" onclick="MapV.locate()" aria-label="My location"></button>
+    <button class="mapbtn" onclick="MapV.startDraw()" aria-label="Draw paddock"></button>
+    <button class="mapbtn" onclick="A.importFile()" aria-label="Import paddocks"></button>
+  </div>
+  <div id="drawbar" hidden>
+    <div id="drawmsg">Tap each corner of the paddock</div>
+    <div class="drawbtns">
+      <button class="btn small ghost" onclick="MapV.undo()">Undo</button>
+      <button class="btn small ghost" onclick="MapV.gpsPoint()">Add my spot</button>
+      <button class="btn small ghost" onclick="MapV.cancel()">Cancel</button>
+      <button class="btn small" onclick="MapV.finish()">Finish</button>
+    </div>
+  </div>
+</div>
+
+<nav id="tabs">
+  <a href="#/" data-tab="home"></a>
+  <a href="#/map" data-tab="map"></a>
+  <a href="#/mobs" data-tab="mobs"></a>
+  <a href="#/paddocks" data-tab="paddocks"></a>
+  <a href="#/more" data-tab="more"></a>
+</nav>
+
+<div id="sheetbg" hidden onclick="A.closeSheet()"></div>
+<section id="sheet" hidden></section>
+<div id="toast" hidden></div>
+
+<input type="file" id="camin" accept="image/*" capture="environment" hidden>
+<input type="file" id="filein" accept=".kml,.kmz,.geojson,.json,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz" hidden>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
