@@ -1798,7 +1798,19 @@ async function start() {
   pill();
   render();
   if (CFG.api) sync();
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+      // check for a new version every time the app is opened
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+    }).catch(() => {});
+    // when a new version takes over, reload once so it shows straight away
+    let reloaded = false;
+    const hadOne = !!navigator.serviceWorker.controller;   // not on the very first open
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadOne || reloaded || sheetOpen) return;
+      reloaded = true; location.reload();
+    });
+  }
 }
 window.A = A; window.MapV = MapV;
 start();
