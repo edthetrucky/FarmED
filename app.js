@@ -849,6 +849,7 @@ function applyJoin(text) {
 function renderWelcome() {
   $('#mapwrap').hidden = true; $('#view').hidden = false;
   $('#view').innerHTML = `<div class="welcome">
+    <img src="logo.png" class="welcome-logo" alt="Boronia Livestock">
     <div class="logo">G'day</div>
     <p>This is FarmEd. Pop your first name in so everyone can see who did what.</p>
     ${field('Your name', `<input id="w-name" autocomplete="given-name" placeholder="e.g. Ed">`)}
